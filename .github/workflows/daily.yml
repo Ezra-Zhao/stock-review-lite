@@ -1,0 +1,52 @@
+name: Daily watchlist review
+
+on:
+  schedule:
+    # Weekdays 21:30 UTC — after the US market close (16:00 ET) in both
+    # daylight-saving and standard time.
+    - cron: "30 21 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Generate the daily review report
+        id: gen
+        run: |
+          report_path="$(python3 review.py)"
+          echo "report_path=${report_path}" >> "${GITHUB_OUTPUT}"
+          cat "${report_path}"
+
+      - name: Commit the report if it changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports/
+          if git diff --cached --quiet; then
+            echo "No report changes to commit."
+          else
+            git commit -m "Daily review: ${{ steps.gen.outputs.report_path }}"
+            git push
+          fi
+
+      # Optional: open a summary Issue containing the report.
+      # Off by default. To enable, set the repository variable
+      # CREATE_SUMMARY_ISSUE to "true" (Settings -> Secrets and variables
+      # -> Actions -> Variables).
+      - name: Open a summary issue (optional, off by default)
+        if: vars.CREATE_SUMMARY_ISSUE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          report_path="${{ steps.gen.outputs.report_path }}"
+          gh issue create \
+            --title "Daily review: ${report_path}" \
+            --body-file "${report_path}"
